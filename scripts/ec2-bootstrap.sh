@@ -170,22 +170,21 @@ log "Seeding participants from prod/data/manifest.csv"
 docker compose exec -T api python prod/seed_participants.py
 
 # Every boot is one exam session, and the two permanent test accounts must
-# start every session fresh (Pedram's standing rule, 2026-11-30). Only these
-# two hard-coded tokens are touched; their participant rows are kept and set
-# back to unused. Non-fatal: the app is already up and seeded, so a failure
-# here is logged and nothing else is affected.
-log "Resetting test accounts Tenzin (U658HD86) and Pedram (EAFWRYBD)"
-if ! docker compose exec -T db psql -U aitutor -d aitutor_db -v ON_ERROR_STOP=1 -1 < /dev/null -c "
-  DELETE FROM exam_sessions     WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM user_action_logs  WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM chat_logs         WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM intervention_logs WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM interaction_logs  WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM skill_mastery     WHERE user_id IN ('U658HD86','EAFWRYBD');
-  DELETE FROM llm_usage_log     WHERE user_id IN ('U658HD86','EAFWRYBD');
+# start every session fresh (Pedram's standing rule, 2026-11-30). They are
+# matched by identifier, not token, so no login token is committed here.
+# Deleting the users row cascades to exam_sessions, user_action_logs,
+# chat_logs, intervention_logs and llm_usage_log; interaction_logs and
+# skill_mastery have no ON DELETE CASCADE, so they go first. The participant
+# rows are kept and set back to unused. Non-fatal: the app is already up and
+# seeded, so a failure here is logged and nothing else is affected.
+log "Resetting test accounts test_tenzin and test_pedram"
+TEST_TOKENS="SELECT token FROM participants WHERE identifier IN ('test_tenzin','test_pedram')"
+if ! docker compose exec -T db psql -U aitutor -d aitutor_db -v ON_ERROR_STOP=1 < /dev/null -c "
+  DELETE FROM interaction_logs WHERE user_id IN (${TEST_TOKENS});
+  DELETE FROM skill_mastery    WHERE user_id IN (${TEST_TOKENS});
+  DELETE FROM users            WHERE id      IN (${TEST_TOKENS});
   UPDATE participants SET status='unused', active_session_id=NULL, started_at=NULL, last_seen_at=NULL
-    WHERE token IN ('U658HD86','EAFWRYBD');
-  DELETE FROM users             WHERE id IN ('U658HD86','EAFWRYBD');
+    WHERE identifier IN ('test_tenzin','test_pedram');
 "; then
   log "WARNING: test account reset failed, reset Tenzin and Pedram by hand"
 fi
